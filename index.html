@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Style Transfer — EE655</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --surface: #111111;
+    --border: #222222;
+    --accent: #c8a96e;
+    --accent2: #7eb8c8;
+    --text: #e8e0d0;
+    --muted: #6a6258;
+    --error: #c86e6e;
+    --success: #6ec87e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+    opacity: 0.025;
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  header {
+    padding: 3rem 4rem 2rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 2rem;
+  }
+
+  header h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 2rem;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    color: var(--accent);
+  }
+
+  header span {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .device-badge {
+    margin-left: auto;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 3rem 4rem;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  .drop-zone {
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    padding: 2.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+    background: var(--surface);
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: #161410;
+  }
+
+  .drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .drop-zone .label {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.5rem;
+  }
+
+  .drop-zone .hint {
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+
+  .drop-zone .icon {
+    font-size: 2.5rem;
+    opacity: 0.3;
+  }
+
+  .drop-zone img.preview {
+    max-width: 100%;
+    max-height: 180px;
+    object-fit: cover;
+    border-radius: 2px;
+  }
+
+  .controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2rem;
+    margin-bottom: 2rem;
+  }
+
+  .controls h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1rem;
+    font-weight: 400;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+    letter-spacing: 0.05em;
+  }
+
+  .control-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.5rem;
+  }
+
+  .control-item label {
+    display: block;
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .control-item input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .control-item .value {
+    font-size: 0.75rem;
+    color: var(--text);
+    margin-top: 0.3rem;
+    display: block;
+  }
+
+  .run-btn {
+    width: 100%;
+    padding: 1rem;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s ease;
+    margin-bottom: 2rem;
+  }
+
+  .run-btn:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .run-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .progress-section {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2rem;
+    margin-bottom: 2rem;
+  }
+
+  .progress-section.active { display: block; }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-bottom: 0.8rem;
+    letter-spacing: 0.1em;
+  }
+
+  .progress-bar {
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.5s ease;
+    width: 0%;
+  }
+
+  .status-text {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: 0.8rem;
+  }
+
+  .output-section {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2rem;
+    text-align: center;
+  }
+
+  .output-section.active { display: block; }
+
+  .output-section h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.2rem;
+    font-weight: 400;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+  }
+
+  .output-section img {
+    max-width: 100%;
+    max-height: 500px;
+    border-radius: 2px;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--border);
+  }
+
+  .download-btn {
+    display: inline-block;
+    padding: 0.7rem 2rem;
+    background: transparent;
+    border: 1px solid var(--accent2);
+    color: var(--accent2);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    text-decoration: none;
+    border-radius: 2px;
+    transition: all 0.2s ease;
+    cursor: pointer;
+  }
+
+  .download-btn:hover {
+    background: var(--accent2);
+    color: var(--bg);
+  }
+
+  .error-box {
+    display: none;
+    background: #1a0e0e;
+    border: 1px solid var(--error);
+    border-radius: 4px;
+    padding: 1rem 1.5rem;
+    font-size: 0.75rem;
+    color: var(--error);
+    margin-bottom: 1.5rem;
+  }
+
+  .error-box.active { display: block; }
+
+  @media (max-width: 700px) {
+    header { padding: 2rem; }
+    main { padding: 2rem; }
+    .grid { grid-template-columns: 1fr; }
+    .control-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Neural Style Transfer</h1>
+  <span>VGG-19 · Gatys et al. 2015</span>
+  <div class="device-badge" id="device-badge">checking device…</div>
+</header>
+
+<main>
+  <div class="grid">
+    <div class="drop-zone" id="content-zone">
+      <input type="file" id="content-input" accept="image/*">
+      <div class="label">Content Image</div>
+      <div class="icon">🖼</div>
+      <div class="hint">click or drag your photo here</div>
+    </div>
+    <div class="drop-zone" id="style-zone">
+      <input type="file" id="style-input" accept="image/*">
+      <div class="label">Style / Background</div>
+      <div class="icon">🎨</div>
+      <div class="hint">click or drag your artwork here</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <h2>Hyperparameters</h2>
+    <div class="control-grid">
+      <div class="control-item">
+        <label>Steps</label>
+        <input type="range" id="steps" min="100" max="600" step="50" value="300">
+        <span class="value" id="steps-val">300</span>
+      </div>
+      <div class="control-item">
+        <label>Content Weight (α)</label>
+        <input type="range" id="content-w" min="1" max="6" step="0.5" value="4">
+        <span class="value" id="content-w-val">1e4</span>
+      </div>
+      <div class="control-item">
+        <label>Style Weight (β)</label>
+        <input type="range" id="style-w" min="4" max="9" step="0.5" value="7">
+        <span class="value" id="style-w-val">1e7</span>
+      </div>
+    </div>
+  </div>
+
+  <button class="run-btn" id="run-btn" disabled>Run Style Transfer</button>
+
+  <div class="error-box" id="error-box"></div>
+
+  <div class="progress-section" id="progress-section">
+    <div class="progress-label">
+      <span>Optimizing…</span>
+      <span id="pct">0%</span>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="status-text" id="status-text">Initializing model…</div>
+  </div>
+
+  <div class="output-section" id="output-section">
+    <h2>Stylized Output</h2>
+    <img id="output-img" src="" alt="output">
+    <br>
+    <a class="download-btn" id="download-btn" href="#" download="stylized.png">Download PNG</a>
+  </div>
+</main>
+
+<script>
+  // device badge
+  fetch('/status/ping').catch(() => {});
+  document.getElementById('device-badge').textContent =
+    navigator.hardwareConcurrency > 6 ? 'GPU likely' : 'CPU mode';
+
+  let contentFile = null, styleFile = null, pollTimer = null;
+
+  function setupDrop(zoneId, inputId, varSetter) {
+    const zone  = document.getElementById(zoneId);
+    const input = document.getElementById(inputId);
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      varSetter(file);
+      const reader = new FileReader();
+      reader.onload = e => {
+        zone.innerHTML = `<div class="label">${zoneId === 'content-zone' ? 'Content Image' : 'Style Image'}</div>
+          <img class="preview" src="${e.target.result}" alt="preview">`;
+      };
+      reader.readAsDataURL(file);
+      checkReady();
+    }
+
+    input.addEventListener('change', () => handleFile(input.files[0]));
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      handleFile(e.dataTransfer.files[0]);
+    });
+    zone.addEventListener('click', () => input.click());
+  }
+
+  setupDrop('content-zone', 'content-input', f => contentFile = f);
+  setupDrop('style-zone',   'style-input',   f => styleFile   = f);
+
+  function checkReady() {
+    document.getElementById('run-btn').disabled = !(contentFile && styleFile);
+  }
+
+  // Slider labels
+  const stepsSlider = document.getElementById('steps');
+  const cwSlider    = document.getElementById('content-w');
+  const swSlider    = document.getElementById('style-w');
+
+  stepsSlider.addEventListener('input', () =>
+    document.getElementById('steps-val').textContent = stepsSlider.value);
+  cwSlider.addEventListener('input', () =>
+    document.getElementById('content-w-val').textContent = `1e${cwSlider.value}`);
+  swSlider.addEventListener('input', () =>
+    document.getElementById('style-w-val').textContent = `1e${swSlider.value}`);
+
+  document.getElementById('run-btn').addEventListener('click', async () => {
+    clearInterval(pollTimer);
+    document.getElementById('error-box').classList.remove('active');
+    document.getElementById('output-section').classList.remove('active');
+    document.getElementById('progress-section').classList.add('active');
+    document.getElementById('run-btn').disabled = true;
+    document.getElementById('progress-fill').style.width = '0%';
+    document.getElementById('pct').textContent = '0%';
+    document.getElementById('status-text').textContent = 'Uploading images…';
+
+    const fd = new FormData();
+    fd.append('content', contentFile);
+    fd.append('style',   styleFile);
+    fd.append('num_steps',      stepsSlider.value);
+    fd.append('content_weight', Math.pow(10, parseFloat(cwSlider.value)));
+    fd.append('style_weight',   Math.pow(10, parseFloat(swSlider.value)));
+
+    let jobId;
+    try {
+      const res  = await fetch('/transfer', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      jobId = data.job_id;
+      document.getElementById('status-text').textContent = `Job ${jobId} started`;
+    } catch(e) {
+      showError(e.message);
+      return;
+    }
+
+    pollTimer = setInterval(async () => {
+      try {
+        const res  = await fetch(`/status/${jobId}`);
+        const data = await res.json();
+        const pct  = data.progress || 0;
+
+        document.getElementById('progress-fill').style.width = pct + '%';
+        document.getElementById('pct').textContent = pct + '%';
+        document.getElementById('status-text').textContent =
+          `Status: ${data.status}  ·  ${pct}% complete`;
+
+        if (data.status === 'done') {
+          clearInterval(pollTimer);
+          const imgUrl = `/result/${jobId}?t=${Date.now()}`;
+          document.getElementById('output-img').src = imgUrl;
+          document.getElementById('download-btn').href = imgUrl;
+          document.getElementById('output-section').classList.add('active');
+          document.getElementById('progress-section').classList.remove('active');
+          document.getElementById('run-btn').disabled = false;
+        } else if (data.status === 'error') {
+          clearInterval(pollTimer);
+          showError(data.error || 'Unknown error');
+        }
+      } catch(e) {
+        clearInterval(pollTimer);
+        showError(e.message);
+      }
+    }, 1500);
+  });
+
+  function showError(msg) {
+    const box = document.getElementById('error-box');
+    box.textContent = '⚠ ' + msg;
+    box.classList.add('active');
+    document.getElementById('progress-section').classList.remove('active');
+    document.getElementById('run-btn').disabled = false;
+  }
+</script>
+</body>
+</html>
